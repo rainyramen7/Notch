@@ -1,0 +1,27 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Doorframe vertical edge -->
+    <path
+        android:fillColor="#1E1B18"
+        android:pathData="M34,24h5v60h-5z" />
+    <!-- Graduated height notches -->
+    <path
+        android:fillColor="#6E655C"
+        android:pathData="M39,72h16v3.5h-16z" />
+    <path
+        android:fillColor="#6E655C"
+        android:pathData="M39,58h24v3.5h-24z" />
+    <path
+        android:fillColor="#C25E3E"
+        android:pathData="M39,42h34v4.5h-34z" />
+    <!-- Top mark dot -->
+    <path
+        android:fillColor="#C25E3E"
+        android:pathData="M73,44.25m-4.25,0a4.25,4.25 0,1 1,8.5 0a4.25,4.25 0,1 1,-8.5 0" />
+    <path
+        android:fillColor="#C98A2C"
+        android:pathData="M39,30h14v3h-14z" />
+</vector>
