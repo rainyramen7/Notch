@@ -1,10 +1,4 @@
-# Copy this file to local.properties (which is gitignored) and fill in your local paths.
-# NEVER commit local.properties or real API keys to git.
+# Copy this file to local.properties (which is gitignored) and set your Android SDK path.
+# NEVER commit local.properties or signing keystores to git.
 
 sdk.dir=/path/to/your/Android/sdk
-
-# Optional: Only needed if you use Google Picker to link a pre-existing Drive file
-# created outside Notch (e.g., shared between two separate Google accounts).
-# Leave blank if both phones sign into the same Google account and create notch.json in-app.
-notch.googlePickerApiKey=
-notch.googleCloudProjectNumber=

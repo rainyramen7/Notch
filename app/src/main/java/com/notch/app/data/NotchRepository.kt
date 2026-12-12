@@ -10,9 +10,7 @@ import com.notch.app.data.prefs.UserSettings
 import com.notch.app.domain.AlertCategory
 import com.notch.app.domain.ChildSnapshot
 import com.notch.app.domain.SnapshotBuilder
-import com.notch.app.sync.DriveAuthManager
-import com.notch.app.sync.DriveAuthResult
-import com.notch.app.sync.GoogleDriveClient
+import com.notch.app.sync.GoogleSheetsSyncClient
 import com.notch.app.sync.LocalBackupManager
 import com.notch.app.sync.NotchJsonCodec
 import com.notch.app.sync.SyncMerger
@@ -50,8 +48,7 @@ class NotchRepository(
     private val dao: NotchDao,
     private val preferences: AppPreferences,
     private val backupManager: LocalBackupManager,
-    private val driveClient: GoogleDriveClient,
-    val driveAuthManager: DriveAuthManager
+    private val sheetsClient: GoogleSheetsSyncClient
 ) {
     private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var debouncedSyncJob: Job? = null
@@ -81,9 +78,9 @@ class NotchRepository(
     init {
         repoScope.launch {
             val settings = preferences.settingsFlow.first()
-            _syncState.value = if (settings.driveConnected) {
+            _syncState.value = if (settings.sheetConnected) {
                 val last = settings.lastSyncedAtEpochMs
-                if (last != null) SyncState.Synced(last, "Connected to ${settings.driveFileName}")
+                if (last != null) SyncState.Synced(last, "Connected to ${settings.sheetName}")
                 else SyncState.Idle
             } else {
                 SyncState.NotConnected
@@ -197,7 +194,6 @@ class NotchRepository(
         }
         dao.upsertEntry(entity)
 
-        // If user updated clothing or shoe size, clear any active snooze on that child
         if (cleanedClothing != null || cleanedShoe != null) {
             dao.getChildById(childId)?.let { child ->
                 val cleared = child.copy(
@@ -252,7 +248,6 @@ class NotchRepository(
         val localChildren = dao.getAllChildrenIncludingDeleted()
         val localEntries = dao.getAllEntriesIncludingDeleted()
 
-        // Always keep a local backup before merging imported data
         val backupJson = NotchJsonCodec.encode(localChildren, localEntries, deviceId)
         val backupFile = backupManager.saveBackup(backupJson, reason = "import")
         _backupCount.value = backupManager.backupCount()
@@ -276,51 +271,30 @@ class NotchRepository(
         )
     }
 
-    suspend fun syncWithDrive(accessToken: String, explicitFileId: String? = null): SyncState {
+    suspend fun syncWithSheet(
+        overrideUrl: String? = null,
+        overrideSecret: String? = null
+    ): SyncState {
+        val settings = preferences.settingsFlow.first()
+        val url = (overrideUrl ?: settings.sheetWebAppUrl)?.trim().orEmpty()
+        val secret = (overrideSecret ?: settings.sheetSyncSecret)?.trim().orEmpty()
+
+        if (url.isEmpty() || secret.isEmpty()) {
+            val err = SyncState.Error("Enter both the Google Apps Script Web App URL and passphrase.")
+            _syncState.value = err
+            return err
+        }
+
         _syncState.value = SyncState.Syncing
         return try {
-            val settings = preferences.settingsFlow.first()
             val deviceId = preferences.getOrCreateDeviceId()
             val localChildren = dao.getAllChildrenIncludingDeleted()
             val localEntries = dao.getAllEntriesIncludingDeleted()
-
-            val targetFileId = explicitFileId?.takeIf { it.isNotBlank() } ?: settings.driveFileId
-            val existingFile = driveClient.findExistingSyncFile(accessToken, targetFileId)
-
             val now = System.currentTimeMillis()
-            if (existingFile == null) {
-                val initialJson = NotchJsonCodec.encode(localChildren, localEntries, deviceId, now)
-                val created = driveClient.createSyncFile(accessToken, initialJson)
-                preferences.setDriveConnection(
-                    fileId = created.id,
-                    fileName = created.name,
-                    folderId = created.folderId
-                )
-                preferences.setLastSyncedAt(now)
-                val synced = SyncState.Synced(now, "Created Notch/${created.name} in Google Drive")
-                _syncState.value = synced
-                return synced
-            }
 
-            preferences.setDriveConnection(
-                fileId = existingFile.id,
-                fileName = existingFile.name,
-                folderId = existingFile.folderId
-            )
+            val pullResult = sheetsClient.pullDocument(url, secret)
+            val remoteDoc = pullResult.document
 
-            val remoteRaw = driveClient.downloadFile(accessToken, existingFile.id).trim()
-            if (remoteRaw.isEmpty()) {
-                val freshJson = NotchJsonCodec.encode(localChildren, localEntries, deviceId, now)
-                driveClient.uploadFile(accessToken, existingFile.id, freshJson)
-                preferences.setLastSyncedAt(now)
-                val synced = SyncState.Synced(now, "Uploaded to ${existingFile.name}")
-                _syncState.value = synced
-                return synced
-            }
-
-            val remoteDoc = NotchJsonCodec.decode(remoteRaw)
-
-            // Save local pre-sync backup before applying any remote changes
             if (localChildren.isNotEmpty() || localEntries.isNotEmpty()) {
                 val preSyncJson = NotchJsonCodec.encode(localChildren, localEntries, deviceId, now)
                 backupManager.saveBackup(preSyncJson, reason = "sync")
@@ -338,32 +312,41 @@ class NotchRepository(
                 dao.applyMergedState(merge.mergedChildren, merge.mergedEntries)
             }
 
-            if (merge.remoteNeedsUpload) {
-                val mergedJson = NotchJsonCodec.encode(
+            // Push back when local changes need uploading OR after pulling freshly pasted Sheet rows
+            // so the Summary tab in Google Sheets stays populated with percentiles & recommended sizes.
+            if (merge.remoteNeedsUpload || merge.localChanged || (merge.mergedChildren.isNotEmpty() && remoteDoc.latestSummary.isEmpty())) {
+                val mergedDocJson = NotchJsonCodec.encode(
                     children = merge.mergedChildren,
                     entries = merge.mergedEntries,
                     deviceId = deviceId,
                     nowEpochMs = now
                 )
-                driveClient.uploadFile(accessToken, existingFile.id, mergedJson)
+                val mergedDoc = NotchJsonCodec.decode(mergedDocJson)
+                sheetsClient.pushDocument(url, secret, mergedDoc)
             }
 
+            preferences.setSheetConnection(
+                webAppUrl = url,
+                secret = secret,
+                sheetName = pullResult.sheetName
+            )
             preferences.setLastSyncedAt(now)
+
             val detail = when {
                 merge.localChanged && merge.remoteNeedsUpload ->
-                    "Merged (${merge.entriesPulled} pulled, local changes uploaded)"
+                    "Merged with ${pullResult.sheetName} (${merge.entriesPulled} pulled, local uploaded)"
                 merge.localChanged ->
-                    "Updated from Drive (${merge.entriesPulled} entries)"
+                    "Pulled ${merge.childrenPulled} profiles & ${merge.entriesPulled} entries from ${pullResult.sheetName}"
                 merge.remoteNeedsUpload ->
-                    "Uploaded local changes to ${existingFile.name}"
+                    "Uploaded local changes to ${pullResult.sheetName}"
                 else ->
-                    "Up to date with ${existingFile.name}"
+                    "Up to date with ${pullResult.sheetName}"
             }
             val synced = SyncState.Synced(now, detail)
             _syncState.value = synced
             synced
         } catch (e: Exception) {
-            val err = SyncState.Error(e.localizedMessage ?: "Sync failed")
+            val err = SyncState.Error(e.localizedMessage ?: "Google Sheet sync failed")
             _syncState.value = err
             err
         }
@@ -371,21 +354,18 @@ class NotchRepository(
 
     suspend fun trySilentSyncOnLaunch() {
         val settings = preferences.settingsFlow.first()
-        if (!settings.driveConnected) return
-        when (val auth = driveAuthManager.authorize()) {
-            is DriveAuthResult.Authorized -> syncWithDrive(auth.accessToken)
-            is DriveAuthResult.NeedsResolution -> {
-                _syncState.value = SyncState.Error("Drive sign-in needs attention in Settings")
-            }
-            is DriveAuthResult.Error -> {
-                // Keep offline silently if no network on launch
-                _syncState.value = SyncState.Idle
-            }
+        if (!settings.sheetConnected || settings.sheetWebAppUrl.isNullOrBlank() || settings.sheetSyncSecret.isNullOrBlank()) {
+            return
+        }
+        val result = syncWithSheet()
+        // If offline at launch, keep UI calm instead of alarming error
+        if (result is SyncState.Error && result.message.contains("Unable to resolve host", ignoreCase = true)) {
+            _syncState.value = SyncState.Idle
         }
     }
 
-    suspend fun disconnectDrive() {
-        preferences.clearDriveConnection()
+    suspend fun disconnectSheet() {
+        preferences.clearSheetConnection()
         _syncState.value = SyncState.NotConnected
     }
 
@@ -394,11 +374,8 @@ class NotchRepository(
         debouncedSyncJob = repoScope.launch {
             delay(2500L)
             val settings = preferences.settingsFlow.first()
-            if (!settings.driveConnected || !settings.autoSyncOnChange) return@launch
-            when (val auth = driveAuthManager.authorize()) {
-                is DriveAuthResult.Authorized -> syncWithDrive(auth.accessToken)
-                else -> Unit
-            }
+            if (!settings.sheetConnected || !settings.autoSyncOnChange) return@launch
+            syncWithSheet()
         }
     }
 }

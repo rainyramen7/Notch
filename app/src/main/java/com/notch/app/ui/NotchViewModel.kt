@@ -1,7 +1,5 @@
 package com.notch.app.ui
 
-import android.app.PendingIntent
-import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -14,7 +12,7 @@ import com.notch.app.data.model.UnitSystem
 import com.notch.app.data.prefs.UserSettings
 import com.notch.app.domain.AlertCategory
 import com.notch.app.domain.ChildSnapshot
-import com.notch.app.sync.DriveAuthResult
+import com.notch.app.sync.PairingLinkCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +32,6 @@ sealed interface NotchRoute {
 
 sealed interface NotchUiEvent {
     data class Snackbar(val message: String) : NotchUiEvent
-    data class LaunchDriveConsent(val pendingIntent: PendingIntent) : NotchUiEvent
 }
 
 class NotchViewModel(
@@ -70,8 +67,6 @@ class NotchViewModel(
 
     private val _events = MutableSharedFlow<NotchUiEvent>()
     val events: SharedFlow<NotchUiEvent> = _events.asSharedFlow()
-
-    private var pendingExplicitFileId: String? = null
 
     init {
         viewModelScope.launch {
@@ -217,47 +212,38 @@ class NotchViewModel(
         }
     }
 
-    fun requestDriveSync(explicitFileId: String? = null) {
-        pendingExplicitFileId = explicitFileId?.trim()?.takeIf { it.isNotEmpty() }
+    fun syncWithSheet(url: String? = null, secret: String? = null) {
         viewModelScope.launch {
-            when (val auth = repository.driveAuthManager.authorize()) {
-                is DriveAuthResult.Authorized -> {
-                    val result = repository.syncWithDrive(auth.accessToken, pendingExplicitFileId)
-                    pendingExplicitFileId = null
-                    emitSyncSnackbar(result)
-                }
-                is DriveAuthResult.NeedsResolution -> {
-                    _events.emit(NotchUiEvent.LaunchDriveConsent(auth.pendingIntent))
-                }
-                is DriveAuthResult.Error -> {
-                    pendingExplicitFileId = null
-                    _events.emit(NotchUiEvent.Snackbar(auth.message))
-                }
-            }
+            val result = repository.syncWithSheet(url, secret)
+            emitSyncSnackbar(result)
         }
     }
 
-    fun handleDriveAuthActivityResult(data: Intent?) {
-        viewModelScope.launch {
-            when (val auth = repository.driveAuthManager.extractTokenFromActivityResult(data)) {
-                is DriveAuthResult.Authorized -> {
-                    val result = repository.syncWithDrive(auth.accessToken, pendingExplicitFileId)
-                    pendingExplicitFileId = null
-                    emitSyncSnackbar(result)
-                }
-                is DriveAuthResult.Error -> {
-                    pendingExplicitFileId = null
-                    _events.emit(NotchUiEvent.Snackbar(auth.message))
-                }
-                is DriveAuthResult.NeedsResolution -> Unit
+    fun handlePairingLink(rawLink: String) {
+        val parsed = PairingLinkCodec.decode(rawLink)
+        if (parsed == null) {
+            viewModelScope.launch {
+                _events.emit(NotchUiEvent.Snackbar("Invalid Notch pairing link"))
             }
+            return
+        }
+        viewModelScope.launch {
+            _events.emit(NotchUiEvent.Snackbar("Pairing with Google Sheet…"))
+            val result = repository.syncWithSheet(parsed.webAppUrl, parsed.secret)
+            emitSyncSnackbar(result)
         }
     }
 
-    fun disconnectDrive() {
+    fun disconnectSheet() {
         viewModelScope.launch {
-            repository.disconnectDrive()
-            _events.emit(NotchUiEvent.Snackbar("Disconnected Google Drive"))
+            repository.disconnectSheet()
+            _events.emit(NotchUiEvent.Snackbar("Disconnected Google Sheet"))
+        }
+    }
+
+    fun showMessage(message: String) {
+        viewModelScope.launch {
+            _events.emit(NotchUiEvent.Snackbar(message))
         }
     }
 

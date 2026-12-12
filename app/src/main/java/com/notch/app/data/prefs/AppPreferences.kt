@@ -18,10 +18,10 @@ private val Context.notchDataStore: DataStore<Preferences> by preferencesDataSto
 
 data class UserSettings(
     val unitSystem: UnitSystem = UnitSystem.IMPERIAL,
-    val driveFileId: String? = null,
-    val driveFileName: String = "notch.json",
-    val driveFolderId: String? = null,
-    val driveConnected: Boolean = false,
+    val sheetWebAppUrl: String? = null,
+    val sheetSyncSecret: String? = null,
+    val sheetName: String = "Google Sheet",
+    val sheetConnected: Boolean = false,
     val lastSyncedAtEpochMs: Long? = null,
     val autoSyncOnChange: Boolean = true,
     val deviceId: String = ""
@@ -31,10 +31,10 @@ class AppPreferences(private val context: Context) {
 
     private object Keys {
         val UNIT_SYSTEM = stringPreferencesKey("unit_system")
-        val DRIVE_FILE_ID = stringPreferencesKey("drive_file_id")
-        val DRIVE_FILE_NAME = stringPreferencesKey("drive_file_name")
-        val DRIVE_FOLDER_ID = stringPreferencesKey("drive_folder_id")
-        val DRIVE_CONNECTED = booleanPreferencesKey("drive_connected")
+        val SHEET_WEB_APP_URL = stringPreferencesKey("sheet_web_app_url")
+        val SHEET_SYNC_SECRET = stringPreferencesKey("sheet_sync_secret")
+        val SHEET_NAME = stringPreferencesKey("sheet_name")
+        val SHEET_CONNECTED = booleanPreferencesKey("sheet_connected")
         val LAST_SYNCED_AT = longPreferencesKey("last_synced_at")
         val AUTO_SYNC = booleanPreferencesKey("auto_sync")
         val DEVICE_ID = stringPreferencesKey("device_id")
@@ -43,10 +43,10 @@ class AppPreferences(private val context: Context) {
     val settingsFlow: Flow<UserSettings> = context.notchDataStore.data.map { prefs ->
         UserSettings(
             unitSystem = UnitSystem.fromStorage(prefs[Keys.UNIT_SYSTEM]),
-            driveFileId = prefs[Keys.DRIVE_FILE_ID],
-            driveFileName = prefs[Keys.DRIVE_FILE_NAME] ?: "notch.json",
-            driveFolderId = prefs[Keys.DRIVE_FOLDER_ID],
-            driveConnected = prefs[Keys.DRIVE_CONNECTED] ?: false,
+            sheetWebAppUrl = prefs[Keys.SHEET_WEB_APP_URL],
+            sheetSyncSecret = prefs[Keys.SHEET_SYNC_SECRET],
+            sheetName = prefs[Keys.SHEET_NAME] ?: "Google Sheet",
+            sheetConnected = prefs[Keys.SHEET_CONNECTED] ?: false,
             lastSyncedAtEpochMs = prefs[Keys.LAST_SYNCED_AT],
             autoSyncOnChange = prefs[Keys.AUTO_SYNC] ?: true,
             deviceId = prefs[Keys.DEVICE_ID] ?: ""
@@ -69,18 +69,16 @@ class AppPreferences(private val context: Context) {
         context.notchDataStore.edit { it[Keys.AUTO_SYNC] = enabled }
     }
 
-    suspend fun setDriveConnection(
-        fileId: String,
-        fileName: String = "notch.json",
-        folderId: String? = null
+    suspend fun setSheetConnection(
+        webAppUrl: String,
+        secret: String,
+        sheetName: String
     ) {
         context.notchDataStore.edit {
-            it[Keys.DRIVE_FILE_ID] = fileId
-            it[Keys.DRIVE_FILE_NAME] = fileName
-            if (folderId != null) {
-                it[Keys.DRIVE_FOLDER_ID] = folderId
-            }
-            it[Keys.DRIVE_CONNECTED] = true
+            it[Keys.SHEET_WEB_APP_URL] = webAppUrl.trim()
+            it[Keys.SHEET_SYNC_SECRET] = secret.trim()
+            it[Keys.SHEET_NAME] = sheetName
+            it[Keys.SHEET_CONNECTED] = true
         }
     }
 
@@ -88,11 +86,12 @@ class AppPreferences(private val context: Context) {
         context.notchDataStore.edit { it[Keys.LAST_SYNCED_AT] = epochMs }
     }
 
-    suspend fun clearDriveConnection() {
+    suspend fun clearSheetConnection() {
         context.notchDataStore.edit {
-            it.remove(Keys.DRIVE_FILE_ID)
-            it.remove(Keys.DRIVE_FOLDER_ID)
-            it[Keys.DRIVE_CONNECTED] = false
+            it.remove(Keys.SHEET_WEB_APP_URL)
+            it.remove(Keys.SHEET_SYNC_SECRET)
+            it.remove(Keys.SHEET_NAME)
+            it[Keys.SHEET_CONNECTED] = false
         }
     }
 }

@@ -141,7 +141,7 @@ fun SyncStatusBadge(
     val colors = NotchTheme.colors
     val (dotColor, bgColor, label) = when (syncState) {
         is SyncState.NotConnected -> Triple(colors.sepia.copy(alpha = 0.6f), colors.parchment, "Local only")
-        is SyncState.Idle -> Triple(colors.sepia, colors.parchment, "Drive ready")
+        is SyncState.Idle -> Triple(colors.sepia, colors.parchment, "Sheet ready")
         is SyncState.Syncing -> Triple(colors.terracotta, colors.terracottaSoft, "Syncing…")
         is SyncState.Synced -> Triple(colors.sage, colors.sageContainer, "Synced")
         is SyncState.Error -> Triple(colors.ochre, colors.ochreContainer, "Sync issue")

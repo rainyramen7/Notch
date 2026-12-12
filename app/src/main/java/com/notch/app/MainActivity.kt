@@ -1,12 +1,12 @@
 package com.notch.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,10 +44,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIncomingIntent(intent)
         setContent {
             NotchTheme {
                 NotchAppRoot(viewModel = viewModel)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        val data = intent?.dataString ?: return
+        if (data.startsWith("notch://pair", ignoreCase = true)) {
+            viewModel.handlePairingLink(data)
         }
     }
 }
@@ -66,12 +80,6 @@ private fun NotchAppRoot(viewModel: NotchViewModel) {
     val quickLogTarget by viewModel.quickLogTarget.collectAsState()
     val showChildDialog by viewModel.showAddChildDialog.collectAsState()
     val editingChild by viewModel.editingChild.collectAsState()
-
-    val driveAuthLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        viewModel.handleDriveAuthActivityResult(result.data)
-    }
 
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -120,11 +128,6 @@ private fun NotchAppRoot(viewModel: NotchViewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is NotchUiEvent.Snackbar -> snackbarHostState.showSnackbar(event.message)
-                is NotchUiEvent.LaunchDriveConsent -> {
-                    driveAuthLauncher.launch(
-                        IntentSenderRequest.Builder(event.pendingIntent.intentSender).build()
-                    )
-                }
             }
         }
     }
@@ -151,7 +154,7 @@ private fun NotchAppRoot(viewModel: NotchViewModel) {
                     onMarkNextPurchaseDone = viewModel::markNextPurchaseCompleted,
                     onOpenSettings = viewModel::navigateToSettings,
                     onImportJson = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                    onConnectDrive = { viewModel.requestDriveSync(null) },
+                    onConnectSync = viewModel::navigateToSettings,
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -184,12 +187,13 @@ private fun NotchAppRoot(viewModel: NotchViewModel) {
                     syncState = syncState,
                     backupCount = backupCount,
                     onBack = viewModel::navigateToHome,
-                    onSyncDrive = { fileId -> viewModel.requestDriveSync(fileId) },
-                    onDisconnectDrive = viewModel::disconnectDrive,
+                    onSyncSheet = { url, secret -> viewModel.syncWithSheet(url, secret) },
+                    onDisconnectSheet = viewModel::disconnectSheet,
                     onToggleAutoSync = viewModel::setAutoSyncOnChange,
                     onChangeUnits = viewModel::setUnitSystem,
                     onExportJson = { exportJsonLauncher.launch("notch.json") },
                     onImportJson = { importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onShowMessage = viewModel::showMessage,
                     modifier = Modifier.padding(innerPadding)
                 )
             }

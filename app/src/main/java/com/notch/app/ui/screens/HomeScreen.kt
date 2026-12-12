@@ -68,7 +68,7 @@ fun HomeScreen(
     onMarkNextPurchaseDone: (String) -> Unit,
     onOpenSettings: () -> Unit,
     onImportJson: () -> Unit,
-    onConnectDrive: () -> Unit,
+    onConnectSync: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = NotchTheme.colors
@@ -126,7 +126,7 @@ fun HomeScreen(
                 EmptyWelcomeCard(
                     onAddChild = onAddChild,
                     onImportJson = onImportJson,
-                    onConnectDrive = onConnectDrive
+                    onConnectSync = onConnectSync
                 )
             }
         } else {
@@ -172,7 +172,7 @@ fun HomeScreen(
 private fun EmptyWelcomeCard(
     onAddChild: () -> Unit,
     onImportJson: () -> Unit,
-    onConnectDrive: () -> Unit
+    onConnectSync: () -> Unit
 ) {
     val colors = NotchTheme.colors
     EditorialCard {
@@ -185,7 +185,7 @@ private fun EmptyWelcomeCard(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = "Add a child profile to log height, weight, approximate percentiles, auto-recommended clothing sizes, shoe sizes, and next-buy specs in under 10 seconds. Everything stays on your device unless you connect Google Drive.",
+            text = "Add a child profile to log height, weight, approximate percentiles, auto-recommended clothing sizes, shoe sizes, and next-buy specs in under 10 seconds. Everything stays on your device unless you connect a Google Sheet.",
             style = MaterialTheme.typography.bodyMedium,
             color = colors.sepia
         )
@@ -208,14 +208,14 @@ private fun EmptyWelcomeCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             OutlinedButton(
-                onClick = onConnectDrive,
+                onClick = onConnectSync,
                 modifier = Modifier.weight(1f),
                 shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(1.dp, colors.hairline)
             ) {
                 Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Sync Drive", maxLines = 1)
+                Text("Sync Sheet", maxLines = 1)
             }
             OutlinedButton(
                 onClick = onImportJson,
