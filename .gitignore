@@ -9,6 +9,7 @@ captures/
 # Local machine & SDK config (NEVER commit)
 local.properties
 secrets.properties
+keystore.properties
 
 # Google / Signing / Credentials (NEVER commit)
 google-services.json
